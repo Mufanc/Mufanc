@@ -4,6 +4,8 @@ from copy import deepcopy
 import base64
 import json
 from codex_usage import panel
+import commit_rhythm
+from datetime import datetime, timezone
 import argparse
 import re
 import time
@@ -11,7 +13,7 @@ from urllib.request import urlopen, Request
 N='{http://www.w3.org/2000/svg}';E.register_namespace('',N[1:-1]);P=Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
 parser.add_argument('--usage', type=Path, required=True, help='Daily aggregate JSON from the usage-data branch')
-parser.add_argument('--assets',type=Path,help='Use local SVG inputs instead of fetching')
+parser.add_argument('--assets',type=Path,help='Use local SVGs and commit-hours.json instead of fetching')
 parser.add_argument('--output',type=Path,default=Path('dist'))
 args=parser.parse_args()
 args.output.mkdir(parents=True,exist_ok=True)
@@ -20,8 +22,6 @@ P.mkdir(parents=True,exist_ok=True)
 URLS={
  'icons':'https://skillicons.dev/icons?i=py,ts,rust,linux,androidstudio&theme=light',
  'stats':'https://readme-stats.mufanc.xyz/api?username=Mufanc&show_icons=true&include_all_commits=true&hide_border=true',
- 'wakatime':'https://readme-stats.mufanc.xyz/api/wakatime?username=@Mufanc&theme=transparent&hide_border=true&langs_count=5&range=all_time&hide=Text,AUTO_DETECTED,Other',
- 'languages':'https://readme-stats.mufanc.xyz/api/top-langs?username=Mufanc&theme=transparent&layout=compact&count_private=true&count_archive=false&hide_border=true&langs_count=8',
 }
 if not args.assets:
  for name,url in URLS.items():
@@ -40,26 +40,24 @@ if not args.assets:
   data=(args.output/name).read_bytes()
   E.fromstring(data)
   (P/name.replace('github-','')).write_bytes(data)
+ (P/'commit-hours.json').write_text(json.dumps(commit_rhythm.hourly_counts(datetime.now(timezone.utc))))
 
 def read(name):return E.parse(P/f'{name}.svg').getroot()
 def texts(root):return [''.join(e.itertext()).strip() for e in root.iter(N+'text')]
-stats=read('stats');st=texts(stats);waka=read('wakatime');wt=texts(waka)[1:];langs=texts(read('languages'))[1:]
+stats=read('stats');st=texts(stats)
+hours=json.loads((P/'commit-hours.json').read_text())
 icons=[e for e in stats.iter() if e.get('class')=='icon']
-ratios=[float(e.get('width').rstrip('%'))/100 for e in waka.iter() if e.get('data-testid')=='lang-progress']
-if len(st)!=12 or len(icons)!=5 or len(ratios)!=5 or len(wt)!=10 or len(langs)!=8:
+if len(st)!=12 or len(icons)!=5:
  raise ValueError('Unexpected stats response; refusing to publish incomplete profile')
-if any(not 0 <= v <= 1 for v in ratios):raise ValueError('Invalid WakaTime percentages')
 rank_match=re.search(r'@keyframes rankAnimation.*?to\s*\{\s*stroke-dashoffset:\s*([\d.]+)', ''.join(stats.itertext()), re.S)
 if not rank_match:raise ValueError('Missing rank percentage')
 rank_fraction=1-float(rank_match[1])/251.32741228718345
-colors=[e.get('fill') for e in read('languages').iter(N+'circle')]
-if len(colors)!=8:raise ValueError('Missing language colors')
 for dark in [False,True]:
  theme='dark' if dark else 'light'
  ink,muted,accent,line,track=('#e6edf3','#919ba7','#69b5ff','#30363d','#212a35') if dark else ('#202932','#6b7785','#0969da','#e1e6ec','#edf1f5')
  r=E.Element(N+'svg',{'width':'900','height':'710','viewBox':'0 0 900 710','role':'img','aria-labelledby':'title desc'})
  E.SubElement(r,N+'title',{'id':'title'}).text='Mufanc — developer profile'
- E.SubElement(r,N+'desc',{'id':'desc'}).text='Skills, GitHub statistics, coding time, programming languages and animated contributions.'
+ E.SubElement(r,N+'desc',{'id':'desc'}).text='Skills, GitHub statistics, hourly commits, animated contributions and Codex usage.'
  def el(tag,**a):return E.SubElement(r,N+tag,{k.replace('_','-'):str(v) for k,v in a.items()})
  def text(x,y,s,size=13,color=None,weight='400',mono=False,**a):
   e=el('text',x=x,y=y,fill=color or ink,font_family='Menlo,Consolas,monospace' if mono else 'Arial,Helvetica,sans-serif',font_size=size,font_weight=weight,**a);e.text=s;return e
@@ -83,24 +81,7 @@ for dark in [False,True]:
  el('circle',cx=cx,cy=cy,r=35,fill='none',stroke=accent,stroke_width=6,stroke_dasharray=f'{219.9114857513*rank_fraction} 219.9114857513',stroke_linecap='round',transform=f'rotate(-90 {cx} {cy})')
  text(cx,237,st[1],25,weight='700',text_anchor='middle');text(cx,282,'GitHub rank',11,muted,text_anchor='middle')
  el('path',d='M28 308H872',stroke=line)
- label(28,339,'$ wakatime --stats');label(535,339,'$ gh languages')
- for i,ratio in enumerate(ratios):
-  y=371+i*35
-  text(28,y,wt[i*2].rstrip(':'),13,weight='600')
-  text(454,y,wt[i*2+1],12,muted,text_anchor='end')
-  el('rect',x=28,y=y+9,width=426,height=5,rx=2.5,fill=track)
-  el('rect',x=28,y=y+9,width=426*ratio,height=5,rx=2.5,fill=accent)
- defs=el('defs')
- clip=E.SubElement(defs,N+'clipPath',{'id':'language-bar'})
- E.SubElement(clip,N+'rect',{'x':'535','y':'363','width':'337','height':'9','rx':'4.5'})
- x=535
- for s,c in zip(langs,colors):
-  pct=float(s.rsplit(' ',1)[1][:-1]);w=337*pct/100
-  el('rect',x=x,y=363,width=w,height=9,fill=c,clip_path='url(#language-bar)');x+=w
- for i,(s,c) in enumerate(zip(langs,colors)):
-  name,pct=s.rsplit(' ',1);x=535+(i//4)*180;y=404+(i%4)*35
-  el('circle',cx=x+4,cy=y-4,r=4,fill=c)
-  text(x+15,y,name,12);text(x+157,y,pct,11,muted,text_anchor='end')
+ r.append(commit_rhythm.panel(hours, dark))
  el('path',d='M28 548H872',stroke=line)
  label(28,580,'$ git log --graph')
  text(872,580,'CONTRIBUTION ACTIVITY',10,muted,mono=True,text_anchor='end')

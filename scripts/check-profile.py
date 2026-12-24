@@ -18,12 +18,10 @@ for theme in ('light', 'dark'):
     assert snake_root is not None, 'Snake must be inline, not an image resource'
     snake = E.tostring(snake_root)
     assert b'@keyframes' in snake and b'infinite' in snake, 'Snake animation lost'
-    clip = svg.find(f"{ns}defs/{ns}clipPath[@id='language-bar']/{ns}rect")
-    assert clip is not None and float(clip.get('rx')) > 0, 'Language bar lost rounded ends'
-    segments = [e for e in svg.findall(ns + 'rect') if e.get('clip-path') == 'url(#language-bar)']
-    assert len(segments) == 8
-    assert abs(sum(float(e.get('width')) for e in segments) - 337) < 1, 'Invalid language shares'
-    print(f'{theme}: self-contained, animation intact, rounded language bar verified')
+    rhythm = svg.find(f"{ns}g[@id='commit-rhythm']")
+    assert rhythm is not None and len(rhythm.findall(ns + 'rect')) == 24
+    assert rhythm.find(f"{ns}path[@id='rhythm-orbit']") is not None
+    print(f'{theme}: self-contained, snake and hourly commits verified')
 
     usage = svg.find(f"{ns}svg[@id='codex-usage']")
     assert usage is not None and len(usage.findall(ns + 'rect')) == 365

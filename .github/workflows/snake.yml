@@ -40,10 +40,12 @@ jobs:
             dist/github-snake.svg?hide_stack=true
             dist/github-snake-dark.svg?palette=github-dark&hide_stack=true
     
-      - name: Check usage aggregation and rate limits
-        run: python3 scripts/test_codex_usage.py
+      - name: Test usage and commit aggregation
+        run: python3 -m unittest discover -s scripts
 
       - name: Generate complete profile SVGs
+        env:
+          GH_TOKEN: ${{ secrets.PROFILE_READ_TOKEN || github.token }}
         run: python3 scripts/generate-profile.py --usage usage-data/data/codex-usage.json
 
       - name: Validate generated SVGs
